@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import closing
 from datetime import date, datetime
 from hashlib import sha256
+from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import json
@@ -22,6 +23,30 @@ from .periods import PeriodWindow, is_month_end, six_month_window
 
 
 LOGGER = logging.getLogger("sva_report")
+MONTH_NAMES = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
+
+
+def _period_label(period: str) -> str:
+    value = str(period)
+    if len(value) != 6 or not value.isdigit():
+        return value
+    month = int(value[4:6])
+    if not 1 <= month <= 12:
+        return value
+    return f"{MONTH_NAMES[month - 1]} de {value[:4]}"
 
 
 def _write_json(path: Path, payload: dict) -> None:
@@ -209,21 +234,75 @@ def send_report(
         raise AutomationError("CORRIDA_NO_ENVIABLE")
     excel_path = _verify_artifact(directory, manifest["excel"])
     _verify_artifact(directory, manifest["evidence"])
-    subject = f"Reporte mensual SVA {manifest['period_start']} a {manifest['period_end']}"
+    start_label = _period_label(manifest["period_start"])
+    end_label = _period_label(manifest["period_end"])
+    row_count = f"{int(manifest['row_count']):,}".replace(",", ".")
+    subject = f"Reporte mensual de tráfico SVA | {start_label} - {end_label}"
     body = (
-        "Se adjunta el reporte mensual de trafico SVA obtenido de ODSCBIO.\n\n"
-        f"Periodo inicial: {manifest['period_start']}\n"
-        f"Periodo final: {manifest['period_end']}\n"
-        f"Registros: {manifest['row_count']}\n"
-        f"Identificador de corrida: {run_id}\n\n"
-        "El servidor corporativo aceptara el mensaje para procesamiento; esta aceptacion no confirma "
-        "la entrega final al buzon."
+        "Estimados,\n\n"
+        "Adjuntamos el reporte de tráfico SVA obtenido de ODSCBIO.\n\n"
+        f"Periodo: {start_label} a {end_label}\n"
+        f"Total de registros: {row_count}\n\n"
+        "El detalle completo se encuentra en el archivo Excel adjunto.\n\n"
+        "Saludos,\n"
+        "Automatización Reporte SVA\n\n"
+        f"Referencia de ejecución: {run_id}"
     )
+    html_body = f"""\
+<!doctype html>
+<html lang="es">
+  <body style="margin:0;padding:0;background-color:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f3f4f6;">
+      <tr>
+        <td align="center" style="padding:28px 12px;">
+          <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="width:640px;max-width:640px;background-color:#ffffff;border:1px solid #e5e7eb;">
+            <tr>
+              <td style="background-color:#c8102e;padding:18px 28px;color:#ffffff;">
+                <div style="font-size:22px;line-height:28px;font-weight:bold;">Reporte mensual de tráfico SVA</div>
+                <div style="font-size:13px;line-height:20px;margin-top:4px;color:#ffe5e9;">Información obtenida de ODSCBIO</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;">
+                <p style="margin:0 0 16px 0;font-size:15px;line-height:23px;">Estimados,</p>
+                <p style="margin:0 0 22px 0;font-size:15px;line-height:23px;">Adjuntamos el reporte de tráfico SVA correspondiente al periodo indicado.</p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;margin:0 0 22px 0;">
+                  <tr>
+                    <td style="width:42%;padding:11px 14px;background-color:#f9fafb;border:1px solid #e5e7eb;font-size:13px;font-weight:bold;">Periodo inicial</td>
+                    <td style="padding:11px 14px;border:1px solid #e5e7eb;font-size:14px;">{escape(start_label)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 14px;background-color:#f9fafb;border:1px solid #e5e7eb;font-size:13px;font-weight:bold;">Periodo final</td>
+                    <td style="padding:11px 14px;border:1px solid #e5e7eb;font-size:14px;">{escape(end_label)}</td>
+                  </tr>
+                  <tr>
+                    <td style="padding:11px 14px;background-color:#f9fafb;border:1px solid #e5e7eb;font-size:13px;font-weight:bold;">Total de registros</td>
+                    <td style="padding:11px 14px;border:1px solid #e5e7eb;font-size:14px;font-weight:bold;color:#c8102e;">{escape(row_count)}</td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#fff7ed;border-left:4px solid #f59e0b;">
+                  <tr>
+                    <td style="padding:12px 14px;font-size:13px;line-height:20px;color:#7c2d12;">El detalle completo se encuentra en el archivo Excel adjunto.</td>
+                  </tr>
+                </table>
+                <p style="margin:24px 0 0 0;font-size:14px;line-height:22px;">Saludos,<br><strong>Automatización Reporte SVA</strong></p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 28px;background-color:#f9fafb;border-top:1px solid #e5e7eb;font-size:11px;line-height:17px;color:#6b7280;">Referencia de ejecución: {escape(run_id)}</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>"""
     prepared = prepare_email(
         settings.mail,
         to=settings.report_recipient,
         subject=subject,
         text_body=body,
+        html_body=html_body,
         attachment=excel_path,
     )
     idempotency_key = _mail_key(settings, manifest)

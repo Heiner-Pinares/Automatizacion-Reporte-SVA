@@ -5,6 +5,8 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
 import json
 import os
 import sqlite3
@@ -23,9 +25,11 @@ class FakeAdapter:
     def __init__(self, status="accepted_by_relay"):
         self.status = status
         self.calls = 0
+        self.last_prepared = None
 
     def send(self, prepared):
         self.calls += 1
+        self.last_prepared = prepared
         return MailResult(self.status, prepared.message_id, 0 if self.status == "accepted_by_relay" else None, 12)
 
 
@@ -271,6 +275,15 @@ class PipelineTests(unittest.TestCase):
                 run_id, _, _ = generate_report(settings, audit, as_of=date(2026, 12, 31), row_source=fake_rows)
                 result = send_report(settings, audit, run_id, adapter=adapter)
                 self.assertEqual(result.status, "accepted_by_relay")
+                self.assertIn(b'text/html', adapter.last_prepared.payload)
+                message = BytesParser(policy=policy.default).parsebytes(adapter.last_prepared.payload)
+                html = next(
+                    part.get_content()
+                    for part in message.walk()
+                    if part.get_content_type() == "text/html"
+                )
+                self.assertIn("Reporte mensual de tráfico SVA", html)
+                self.assertIn("julio de 2026", html)
                 with self.assertRaises(DuplicateOperationError):
                     send_report(settings, audit, run_id, adapter=adapter)
                 self.assertEqual(adapter.calls, 1)

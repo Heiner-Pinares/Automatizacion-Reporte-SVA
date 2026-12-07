@@ -46,6 +46,10 @@ consulta en `manifest.json`.
 `accepted_by_relay` significa que `sendmail` acepto el mensaje. No confirma entrega al
 buzon, lectura, ausencia de cuarentena ni que Outlook no lo clasifique como correo no deseado.
 
+El mensaje incluye una version HTML compatible con Outlook y una version de texto como
+respaldo. Los avisos agregados al asunto por el sistema corporativo de seguridad no pueden
+retirarse desde esta aplicacion; deben revisarse con Infraestructura y la politica de escaneo.
+
 ## Contenido del Excel
 
 El libro contiene:
