@@ -37,7 +37,8 @@ def parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="consultar el manifest de una corrida")
     status.add_argument("--run-id", required=True)
     sub.add_parser("test-mail-connection", help="probar SSH sin enviar correo")
-    sub.add_parser("send-test-email", help="enviar una prueba al destinatario configurado")
+    test_send = sub.add_parser("send-test-email", help="enviar una prueba al destinatario configurado")
+    test_send.add_argument("--retry-failed", action="store_true")
     return command
 
 
@@ -86,7 +87,7 @@ def main(argv=None) -> int:
                 _print(result)
                 return 0 if result["status"] in {"NOT_MONTH_END", "accepted_by_relay", "NOT_RESENT"} else 2
             if args.command == "send-test-email":
-                result = send_test_email(settings, audit)
+                result = send_test_email(settings, audit, retry_failed=args.retry_failed)
                 _print(result.__dict__)
                 return 0 if result.status == "accepted_by_relay" else 2
         raise AutomationError("COMANDO_NO_IMPLEMENTADO")

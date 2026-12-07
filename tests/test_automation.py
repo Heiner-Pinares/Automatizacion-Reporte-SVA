@@ -16,7 +16,7 @@ from sva_report.database import report_sql
 from sva_report.errors import ConfigurationError, DuplicateOperationError, SecurityError
 from sva_report.mail import MailResult, prepare_email
 from sva_report.periods import is_month_end, six_month_window
-from sva_report.pipeline import generate_report, scheduled_run, send_report
+from sva_report.pipeline import generate_report, scheduled_run, send_report, send_test_email
 
 
 class FakeAdapter:
@@ -285,6 +285,51 @@ class PipelineTests(unittest.TestCase):
                 result = scheduled_run(settings, audit, today=date(2026, 12, 30), row_source=fake_rows, adapter=FakeAdapter())
                 self.assertEqual(result["status"], "NOT_MONTH_END")
                 self.assertEqual(audit.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
+            finally:
+                audit.close()
+
+    def test_scheduler_does_not_reuse_manual_run_from_same_month(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = settings_for(root)
+            audit = AuditStore(settings.output_dir)
+            try:
+                manual_run, _, manual_manifest = generate_report(
+                    settings,
+                    audit,
+                    as_of=date(2026, 12, 31),
+                    row_source=fake_rows,
+                )
+                self.assertEqual(manual_manifest["trigger"], "manual")
+                result = scheduled_run(
+                    settings,
+                    audit,
+                    today=date(2026, 12, 31),
+                    row_source=fake_rows,
+                    adapter=FakeAdapter(),
+                )
+                self.assertNotEqual(result["run_id"], manual_run)
+                scheduled_path, _ = audit.run(result["run_id"])
+                scheduled_manifest = json.loads((scheduled_path / "manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual(scheduled_manifest["trigger"], "scheduled")
+            finally:
+                audit.close()
+
+    def test_test_email_exception_is_recorded_and_can_retry(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = settings_for(root, test_mode=True)
+            audit = AuditStore(settings.output_dir)
+            try:
+                with self.assertRaises(SecurityError):
+                    send_test_email(settings, audit, SecurityAdapter())
+                result = send_test_email(
+                    settings,
+                    audit,
+                    FakeAdapter(),
+                    retry_failed=True,
+                )
+                self.assertEqual(result.status, "accepted_by_relay")
             finally:
                 audit.close()
 

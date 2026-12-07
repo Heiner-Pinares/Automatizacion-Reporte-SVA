@@ -59,7 +59,10 @@ def generate_report(
     *,
     as_of: date,
     row_source=None,
+    trigger: str = "manual",
 ) -> tuple[str, Path, dict]:
+    if trigger not in {"manual", "scheduled"}:
+        raise AutomationError("TIPO_DE_EJECUCION_INVALIDO")
     window = six_month_window(as_of)
     now = datetime.now(ZoneInfo(settings.timezone))
     run_id = f"{now:%Y%m%dT%H%M%S}_{window.start}_{window.end}_{uuid.uuid4().hex[:8]}"
@@ -77,6 +80,7 @@ def generate_report(
         "period_start": window.start,
         "period_end": window.end,
         "as_of": as_of.isoformat(),
+        "trigger": trigger,
         "timezone": settings.timezone,
         "started_at": now.isoformat(),
         "query_sha256": query_hash,
@@ -297,9 +301,23 @@ def scheduled_run(
     if not is_month_end(today):
         return {"status": "NOT_MONTH_END", "date": today.isoformat()}
     window = six_month_window(today)
-    run_id = audit.latest_complete(window.start, window.end)
+    run_id = None
+    existing = audit.latest_complete(window.start, window.end)
+    if existing is not None:
+        _, existing_manifest = load_manifest(audit, existing)
+        if (
+            existing_manifest.get("trigger") == "scheduled"
+            and existing_manifest.get("as_of") == today.isoformat()
+        ):
+            run_id = existing
     if run_id is None:
-        run_id, _, _ = generate_report(settings, audit, as_of=today, row_source=row_source)
+        run_id, _, _ = generate_report(
+            settings,
+            audit,
+            as_of=today,
+            row_source=row_source,
+            trigger="scheduled",
+        )
     if not settings.mail.enabled:
         return {"status": "REPORT_READY_MAIL_DISABLED", "run_id": run_id}
     try:
@@ -309,7 +327,13 @@ def scheduled_run(
         return {"status": "NOT_RESENT", "run_id": run_id, "reason": str(exc)}
 
 
-def send_test_email(settings: Settings, audit: AuditStore, adapter=None) -> MailResult:
+def send_test_email(
+    settings: Settings,
+    audit: AuditStore,
+    adapter=None,
+    *,
+    retry_failed: bool = False,
+) -> MailResult:
     if not settings.mail.test_mode:
         raise AutomationError("PRUEBA_BLOQUEADA: MAIL_TEST_MODE debe ser true")
     now = datetime.now(ZoneInfo(settings.timezone))
@@ -323,9 +347,18 @@ def send_test_email(settings: Settings, audit: AuditStore, adapter=None) -> Mail
         ),
     )
     key = f"mail-test:{now:%Y%m%d%H}:{settings.mail.test_recipient.casefold()}"
-    audit.reserve_mail(key, "MAIL_TEST", prepared.message_id)
+    audit.reserve_mail(
+        key,
+        "MAIL_TEST",
+        prepared.message_id,
+        allow_retry_failed=retry_failed,
+    )
     sender = adapter or SSHSendmailAdapter(settings.mail)
-    result = sender.send(prepared)
+    try:
+        result = sender.send(prepared)
+    except Exception as exc:
+        audit.update_mail(key, "failed", {"error_type": type(exc).__name__})
+        raise
     audit.update_mail(key, result.status, {"exit_code": result.exit_code, "error_type": result.error_type})
     return result
 

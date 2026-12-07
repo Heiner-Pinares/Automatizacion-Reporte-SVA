@@ -33,7 +33,8 @@ consulta en `manifest.json`.
 ## Flujo operativo
 
 1. `scheduled` comprueba la fecha en `America/Lima`.
-2. Consulta ODSCBIO en modo de solo lectura.
+2. En el ultimo dia del mes crea una corrida programada nueva y consulta ODSCBIO en modo
+   de solo lectura. Nunca reutiliza una corrida manual creada antes del cierre.
 3. Guarda todas las filas en `evidencia.sqlite`.
 4. Genera `reporte_sva_PERIODO_INICIAL_PERIODO_FINAL.xlsx`.
 5. Reabre el XLSX para validar hojas, columnas y recuento.
@@ -202,6 +203,13 @@ Luego ejecute una sola vez:
 Solo se utiliza `MAIL_TEST_RECIPIENT`. El resultado correcto es `accepted_by_relay`.
 Compruebe Outlook, correo no deseado y cuarentena. Conserve fecha, Message-ID y codigo de
 salida si Infraestructura debe rastrear el mensaje.
+
+Si una prueba fallo antes de transmitir y quedo registrada como `failed`, corrija primero
+la causa y autorice un unico reintento manual:
+
+```powershell
+& '.\.venv\Scripts\python.exe' -m sva_report send-test-email --retry-failed
+```
 
 ## Generacion manual sin correo
 
