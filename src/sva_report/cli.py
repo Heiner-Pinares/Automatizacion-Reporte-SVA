@@ -85,7 +85,7 @@ def main(argv=None) -> int:
                 today = datetime.now(ZoneInfo(settings.timezone)).date()
                 result = scheduled_run(settings, audit, today=today)
                 _print(result)
-                return 0 if result["status"] in {"NOT_MONTH_END", "accepted_by_relay", "NOT_RESENT"} else 2
+                return 0 if result["status"] in {"NOT_SCHEDULE_DAY", "accepted_by_relay", "NOT_RESENT"} else 2
             if args.command == "send-test-email":
                 result = send_test_email(settings, audit, retry_failed=args.retry_failed)
                 _print(result.__dict__)

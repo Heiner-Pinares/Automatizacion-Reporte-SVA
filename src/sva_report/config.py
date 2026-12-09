@@ -49,6 +49,14 @@ def project_path(value: str) -> Path:
     return (path if path.is_absolute() else ROOT / path).resolve()
 
 
+def _recipient_values(name: str, fallback: str = "", required: bool = False) -> tuple[str, ...]:
+    raw = os.getenv(name, fallback)
+    values = tuple(value.strip() for value in raw.split(",") if value.strip())
+    if required and not values:
+        raise ConfigurationError(f"CONFIGURACION_PENDIENTE: {name}")
+    return values
+
+
 def read_secret(path: Path, label: str) -> str:
     try:
         resolved = path.resolve(strict=True)
@@ -145,11 +153,14 @@ class MailSettings:
 class Settings:
     database: DatabaseSettings
     mail: MailSettings
-    report_recipient: str
+    report_to: tuple[str, ...]
+    report_cc: tuple[str, ...]
+    report_bcc: tuple[str, ...]
     timezone: str
     output_dir: Path
     log_dir: Path
     report_version: str
+    schedule_day: int
 
     @classmethod
     def load(cls) -> "Settings":
@@ -191,13 +202,17 @@ class Settings:
             retry_attempts=_integer("MAIL_RETRY_ATTEMPTS", 0, 0, 0),
             log_recipients=_boolean("MAIL_LOG_RECIPIENTS", False),
         )
+        legacy_recipient = os.getenv("REPORT_RECIPIENT", "")
         return cls(
             database=db,
             mail=mail,
-            report_recipient=_required("REPORT_RECIPIENT"),
+            report_to=_recipient_values("REPORT_TO", legacy_recipient, required=True),
+            report_cc=_recipient_values("REPORT_CC"),
+            report_bcc=_recipient_values("REPORT_BCC"),
             timezone=os.getenv("REPORT_TIMEZONE", "America/Lima").strip(),
             output_dir=project_path(os.getenv("REPORT_OUTPUT_DIR", "SALIDAS")),
             log_dir=project_path(os.getenv("REPORT_LOG_DIR", "LOGS")),
             report_version=os.getenv("REPORT_VERSION", "v1").strip(),
+            schedule_day=_integer("REPORT_SCHEDULE_DAY", 3, 1, 7),
         )
 

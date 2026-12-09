@@ -101,11 +101,14 @@ def settings_for(root: Path, *, test_mode=False, mail_enabled=True) -> Settings:
             retry_attempts=0,
             log_recipients=False,
         ),
-        report_recipient="c27826@claro.com.pe",
+        report_to=("c27826@claro.com.pe",),
+        report_cc=("copia@claro.com.pe",),
+        report_bcc=(),
         timezone="America/Lima",
         output_dir=root / "SALIDAS",
         log_dir=root / "LOGS",
         report_version="v1",
+        schedule_day=3,
     )
 
 
@@ -277,6 +280,9 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(result.status, "accepted_by_relay")
                 self.assertIn(b'text/html', adapter.last_prepared.payload)
                 message = BytesParser(policy=policy.default).parsebytes(adapter.last_prepared.payload)
+                self.assertEqual(str(message["To"]), "c27826@claro.com.pe")
+                self.assertEqual(str(message["Cc"]), "copia@claro.com.pe")
+                self.assertIsNone(message["Bcc"])
                 html = next(
                     part.get_content()
                     for part in message.walk()
@@ -290,13 +296,14 @@ class PipelineTests(unittest.TestCase):
             finally:
                 audit.close()
 
-    def test_scheduler_only_runs_on_month_end(self):
+    def test_scheduler_only_runs_on_configured_day(self):
         with TemporaryDirectory() as temp:
             settings = settings_for(Path(temp))
             audit = AuditStore(settings.output_dir)
             try:
-                result = scheduled_run(settings, audit, today=date(2026, 12, 30), row_source=fake_rows, adapter=FakeAdapter())
-                self.assertEqual(result["status"], "NOT_MONTH_END")
+                result = scheduled_run(settings, audit, today=date(2027, 1, 2), row_source=fake_rows, adapter=FakeAdapter())
+                self.assertEqual(result["status"], "NOT_SCHEDULE_DAY")
+                self.assertEqual(result["schedule_day"], 3)
                 self.assertEqual(audit.db.execute("SELECT COUNT(*) FROM runs").fetchone()[0], 0)
             finally:
                 audit.close()
@@ -317,7 +324,7 @@ class PipelineTests(unittest.TestCase):
                 result = scheduled_run(
                     settings,
                     audit,
-                    today=date(2026, 12, 31),
+                    today=date(2027, 1, 3),
                     row_source=fake_rows,
                     adapter=FakeAdapter(),
                 )
@@ -325,6 +332,8 @@ class PipelineTests(unittest.TestCase):
                 scheduled_path, _ = audit.run(result["run_id"])
                 scheduled_manifest = json.loads((scheduled_path / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(scheduled_manifest["trigger"], "scheduled")
+                self.assertEqual(scheduled_manifest["as_of"], "2026-12-31")
+                self.assertEqual(scheduled_manifest["scheduled_on"], "2027-01-03")
             finally:
                 audit.close()
 

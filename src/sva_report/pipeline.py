@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
@@ -19,7 +19,7 @@ from .errors import AutomationError, DuplicateOperationError, SecurityError
 from .export import create_report_xlsx
 from .mail import MailResult, PreparedMail, SSHSendmailAdapter, prepare_email
 from .model import decode_row, encode_row
-from .periods import PeriodWindow, is_month_end, six_month_window
+from .periods import PeriodWindow, six_month_window
 
 
 LOGGER = logging.getLogger("sva_report")
@@ -111,7 +111,10 @@ def generate_report(
         "query_sha256": query_hash,
         "query_binds": {"period_start": window.start, "period_end": window.end},
         "source": "ODSCBIO",
-        "mail": {"status": "pending", "recipient_count": 1},
+        "mail": {
+            "status": "pending",
+            "recipient_count": len(settings.report_to) + len(settings.report_cc) + len(settings.report_bcc),
+        },
     }
     _write_json(manifest_path, manifest)
     LOGGER.info("inicio de corrida", extra={"run_id": run_id, "stage": "query"})
@@ -208,13 +211,20 @@ def _verify_artifact(directory: Path, descriptor: dict) -> Path:
 
 def _mail_key(settings: Settings, manifest: dict) -> str:
     mode = "test" if settings.mail.test_mode else "real"
-    destination = settings.mail.test_recipient if settings.mail.test_mode else settings.report_recipient
+    destinations = (
+        (settings.mail.test_recipient,)
+        if settings.mail.test_mode
+        else settings.report_to + settings.report_cc + settings.report_bcc
+    )
+    recipient_fingerprint = sha256(
+        "|".join(address.casefold() for address in destinations).encode("utf-8")
+    ).hexdigest()[:16]
     return ":".join(
         [
             "reporte-sva",
             manifest["period_start"],
             manifest["period_end"],
-            destination.casefold(),
+            recipient_fingerprint,
             mode,
             settings.report_version,
         ]
@@ -299,7 +309,9 @@ def send_report(
 </html>"""
     prepared = prepare_email(
         settings.mail,
-        to=settings.report_recipient,
+        to=settings.report_to,
+        cc=settings.report_cc,
+        bcc=settings.report_bcc,
         subject=subject,
         text_body=body,
         html_body=html_body,
@@ -377,26 +389,35 @@ def scheduled_run(
     row_source=None,
     adapter=None,
 ) -> dict:
-    if not is_month_end(today):
-        return {"status": "NOT_MONTH_END", "date": today.isoformat()}
-    window = six_month_window(today)
+    if today.day != settings.schedule_day:
+        return {
+            "status": "NOT_SCHEDULE_DAY",
+            "date": today.isoformat(),
+            "schedule_day": settings.schedule_day,
+        }
+    report_as_of = today.replace(day=1) - timedelta(days=1)
+    window = six_month_window(report_as_of)
     run_id = None
     existing = audit.latest_complete(window.start, window.end)
     if existing is not None:
         _, existing_manifest = load_manifest(audit, existing)
         if (
             existing_manifest.get("trigger") == "scheduled"
-            and existing_manifest.get("as_of") == today.isoformat()
+            and existing_manifest.get("as_of") == report_as_of.isoformat()
+            and existing_manifest.get("scheduled_on") == today.isoformat()
         ):
             run_id = existing
     if run_id is None:
         run_id, _, _ = generate_report(
             settings,
             audit,
-            as_of=today,
+            as_of=report_as_of,
             row_source=row_source,
             trigger="scheduled",
         )
+        directory, generated_manifest = load_manifest(audit, run_id)
+        generated_manifest["scheduled_on"] = today.isoformat()
+        _write_json(directory / "manifest.json", generated_manifest)
     if not settings.mail.enabled:
         return {"status": "REPORT_READY_MAIL_DISABLED", "run_id": run_id}
     try:

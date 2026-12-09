@@ -10,15 +10,15 @@ pruebas automatizadas.
 
 ## Comportamiento mensual
 
-El comando programado se ejecuta diariamente, pero solo trabaja el ultimo dia del mes.
-Esto evita depender de un calendario manual con diferente cantidad de dias.
+El comando programado se ejecuta una vez durante la primera semana del mes. El dia se
+configura con `REPORT_SCHEDULE_DAY` y debe estar entre 1 y 7; el valor recomendado es 3.
 
-La ventana incluye el mes actual y los cinco anteriores:
+La ventana incluye los seis meses cerrados hasta el mes anterior:
 
 | Fecha de corrida | Periodo inicial | Periodo final |
 |---|---:|---:|
-| 2026-12-31 | 202607 | 202612 |
-| 2027-01-31 | 202608 | 202701 |
+| 2027-01-03 | 202607 | 202612 |
+| 2027-02-03 | 202608 | 202701 |
 
 La SQL conserva la consulta entregada. El filtro fijo se reemplazo por binds Oracle:
 
@@ -33,8 +33,9 @@ consulta en `manifest.json`.
 ## Flujo operativo
 
 1. `scheduled` comprueba la fecha en `America/Lima`.
-2. En el ultimo dia del mes crea una corrida programada nueva y consulta ODSCBIO en modo
-   de solo lectura. Nunca reutiliza una corrida manual creada antes del cierre.
+2. En el dia configurado crea una corrida programada nueva para los seis meses cerrados
+   hasta el mes anterior y consulta ODSCBIO en modo de solo lectura. Nunca reutiliza una
+   corrida manual anterior.
 3. Guarda todas las filas en `evidencia.sqlite`.
 4. Genera `reporte_sva_PERIODO_INICIAL_PERIODO_FINAL.xlsx`.
 5. Reabre el XLSX para validar hojas, columnas y recuento.
@@ -105,11 +106,17 @@ Cree `secrets\odscbio_password.txt` con solamente la contrasena Oracle en una li
 
 ## Configuracion del correo
 
-El destinatario de produccion queda en configuracion:
+Los destinatarios de produccion se configuran como listas separadas por comas:
 
 ```dotenv
-REPORT_RECIPIENT=c27826@claro.com.pe
+REPORT_TO=c27826@claro.com.pe,dhiga@claro.com.pe
+REPORT_CC=c28171@claro.com.pe
+REPORT_BCC=
+REPORT_SCHEDULE_DAY=3
 ```
+
+`REPORT_TO` corresponde a Para, `REPORT_CC` a copia visible y `REPORT_BCC` a copia oculta.
+Debe existir al menos una direccion en `REPORT_TO`.
 
 Antes de enviar se deben completar:
 
@@ -238,16 +245,17 @@ No use `--retry-failed` sin revisar primero la causa. Los estados `uncertain` y
 
 ## Programador de tareas
 
-Configure manualmente una tarea diaria a las 23:30, usando la cuenta de servicio autorizada:
+Configure manualmente una tarea mensual en el dia indicado por `REPORT_SCHEDULE_DAY`, usando
+la cuenta de servicio autorizada. Ejemplo: dia 3 a las 08:00.
 
 - Programa: `powershell.exe`
-- Argumentos: `-NoProfile -ExecutionPolicy Bypass -File "D:\Automatizaciones Facturacion\Automatizacion Reporte SVA\scripts\lanzar_programado.ps1"`
-- Iniciar en: `D:\Automatizaciones Facturacion\Automatizacion Reporte SVA`
-- Frecuencia: diaria.
+- Argumentos: `-NoProfile -ExecutionPolicy Bypass -File "D:\Automatizaciones H\Reporte SVA\Automatizacion-Reporte-SVA\scripts\lanzar_programado.ps1"`
+- Iniciar en: `D:\Automatizaciones H\Reporte SVA\Automatizacion-Reporte-SVA`
+- Frecuencia: mensual, dia 3 de todos los meses.
 - Si la tarea ya se esta ejecutando: no iniciar una nueva instancia.
 - Ejecutar con la red corporativa disponible.
 
-El propio comando devuelve `NOT_MONTH_END` sin consultar Oracle en los dias intermedios.
+El propio comando devuelve `NOT_SCHEDULE_DAY` sin consultar Oracle si se ejecuta otro dia.
 No se registra ninguna tarea durante la instalacion.
 
 ## Activacion real
