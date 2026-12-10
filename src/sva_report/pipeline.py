@@ -49,6 +49,26 @@ def _period_label(period: str) -> str:
     return f"{MONTH_NAMES[month - 1]} de {value[:4]}"
 
 
+def _period_month_name(period: str) -> str:
+    value = str(period)
+    if len(value) != 6 or not value.isdigit():
+        return value
+    month = int(value[4:6])
+    if not 1 <= month <= 12:
+        return value
+    return MONTH_NAMES[month - 1].capitalize()
+
+
+def _render_sql_statement(period_start: str, period_end: str) -> str:
+    if not all(len(value) == 6 and value.isdigit() for value in (period_start, period_end)):
+        raise AutomationError("PERIODO_INVALIDO_PARA_SQL")
+    return (
+        report_sql()
+        .replace(":period_start", f"'{period_start}'")
+        .replace(":period_end", f"'{period_end}'")
+    )
+
+
 def _write_json(path: Path, payload: dict) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(
@@ -153,11 +173,8 @@ def generate_report(
             excel_path,
             columns,
             _rows_from_evidence(evidence_path),
-            period_start=window.start,
-            period_end=window.end,
-            generated_at=now,
             row_count=count,
-            query_sha256=query_hash,
+            sql_statement=_render_sql_statement(window.start, window.end),
         )
         state = "COMPLETE" if count else "NO_DATA"
         manifest.update(
@@ -247,7 +264,7 @@ def send_report(
     start_label = _period_label(manifest["period_start"])
     end_label = _period_label(manifest["period_end"])
     row_count = f"{int(manifest['row_count']):,}".replace(",", ".")
-    subject = f"Reporte mensual de tráfico SVA | {start_label} - {end_label}"
+    subject = f"Trafico depurado de bscs IX de SVA - {_period_month_name(manifest['period_end'])}"
     body = (
         "Estimados,\n\n"
         "Adjuntamos el reporte de tráfico SVA obtenido de ODSCBIO.\n\n"
@@ -268,7 +285,7 @@ def send_report(
           <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" style="width:640px;max-width:640px;background-color:#ffffff;border:1px solid #e5e7eb;">
             <tr>
               <td style="background-color:#c8102e;padding:18px 28px;color:#ffffff;">
-                <div style="font-size:22px;line-height:28px;font-weight:bold;">Reporte mensual de tráfico SVA</div>
+                <div style="font-size:22px;line-height:28px;font-weight:bold;">Tráfico depurado de BSCS IX de SVA</div>
                 <div style="font-size:13px;line-height:20px;margin-top:4px;color:#ffe5e9;">Información obtenida de ODSCBIO</div>
               </td>
             </tr>

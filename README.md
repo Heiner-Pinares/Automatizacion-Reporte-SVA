@@ -53,15 +53,18 @@ retirarse desde esta aplicacion; deben revisarse con Infraestructura y la politi
 
 ## Contenido del Excel
 
-El libro contiene:
+El libro replica el formato de entrega acordado:
 
-- `Resumen`: periodos, cantidad de registros, fecha de generacion, fuente y hash de SQL.
-- `Resultado`: salida completa de la consulta. Si supera un millon de filas, continua en
-  `Resultado_2`, `Resultado_3`, etc.
+- `SQL Results`: salida completa de la consulta con una primera columna correlativa. Si
+  supera un millon de filas, continua en `SQL Results 2`, `SQL Results 3`, etc.
+- `SQL Statement`: consulta aplicada con los periodos reales de la corrida.
 
 `LINEA`, `PERIODO`, `CICLO` y `TARRIF` se conservan como texto. Los importes se guardan
 como numeros con dos decimales. Los textos que comienzan con caracteres interpretables
 como formulas de Excel se neutralizan.
+
+El asunto usa el mes final de la corrida, por ejemplo:
+`Trafico depurado de bscs IX de SVA - Noviembre`.
 
 ## Instalacion en Windows
 

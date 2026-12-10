@@ -212,7 +212,7 @@ class Settings:
             timezone=os.getenv("REPORT_TIMEZONE", "America/Lima").strip(),
             output_dir=project_path(os.getenv("REPORT_OUTPUT_DIR", "SALIDAS")),
             log_dir=project_path(os.getenv("REPORT_LOG_DIR", "LOGS")),
-            report_version=os.getenv("REPORT_VERSION", "v1").strip(),
+            report_version=os.getenv("REPORT_VERSION", "mensual-v2").strip(),
             schedule_day=_integer("REPORT_SCHEDULE_DAY", 3, 1, 7),
         )
 

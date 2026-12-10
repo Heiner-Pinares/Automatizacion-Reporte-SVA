@@ -254,12 +254,25 @@ class PipelineTests(unittest.TestCase):
                 )
                 self.assertEqual(manifest["row_count"], 2)
                 self.assertEqual(manifest["query_binds"], {"period_start": "202607", "period_end": "202612"})
-                book = load_workbook(directory / manifest["excel"]["file"], read_only=True)
+                book = load_workbook(directory / manifest["excel"]["file"])
                 try:
-                    self.assertEqual(book.sheetnames, ["Resumen", "Resultado"])
-                    rows = list(book["Resultado"].iter_rows(values_only=True))
-                    self.assertEqual(rows[1][1], "0990000001")
-                    self.assertEqual(rows[2][4], "'=RIESGO")
+                    self.assertEqual(book.sheetnames, ["SQL Results", "SQL Statement"])
+                    results = book["SQL Results"]
+                    rows = list(results.iter_rows(values_only=True))
+                    self.assertEqual(rows[0][0], "0")
+                    self.assertEqual(rows[0][1:], tuple(manifest["columns"]))
+                    self.assertEqual(rows[1][0], 1)
+                    self.assertEqual(rows[1][2], "0990000001")
+                    self.assertEqual(rows[2][5], "'=RIESGO")
+                    self.assertEqual(results.freeze_panes, "A2")
+                    self.assertEqual(results["A1"].font.name, "Calibri")
+                    self.assertEqual(results["A1"].font.sz, 9)
+                    self.assertTrue(results["A1"].font.bold)
+                    self.assertEqual(results.column_dimensions["F"].width, 50)
+                    statement = book["SQL Statement"]["A1"].value
+                    self.assertIn("'202607'", statement)
+                    self.assertIn("'202612'", statement)
+                    self.assertNotIn(":period_start", statement)
                 finally:
                     book.close()
                 with closing(sqlite3.connect(directory / "evidencia.sqlite")) as database:
@@ -283,12 +296,16 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(str(message["To"]), "c27826@claro.com.pe")
                 self.assertEqual(str(message["Cc"]), "copia@claro.com.pe")
                 self.assertIsNone(message["Bcc"])
+                self.assertEqual(
+                    str(message["Subject"]),
+                    "Trafico depurado de bscs IX de SVA - Diciembre",
+                )
                 html = next(
                     part.get_content()
                     for part in message.walk()
                     if part.get_content_type() == "text/html"
                 )
-                self.assertIn("Reporte mensual de tráfico SVA", html)
+                self.assertIn("Tráfico depurado de BSCS IX de SVA", html)
                 self.assertIn("julio de 2026", html)
                 with self.assertRaises(DuplicateOperationError):
                     send_report(settings, audit, run_id, adapter=adapter)
